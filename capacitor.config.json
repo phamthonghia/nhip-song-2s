@@ -1,0 +1,8 @@
+{
+  "appId": "com.nhipsong.app",
+  "appName": "NhipSong2s",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  }
+}

@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Nhịp Sống 2 Giây - Phản Xạ Rảnh Tay</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --ok: #22c55e;
+      --danger: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 16px;
+    }
+    .app { max-width: 640px; margin: 0 auto; }
+    .tabs { display: flex; gap: 8px; margin-bottom: 16px; }
+    .tabs button {
+      flex: 1; padding: 10px; border: 0; border-radius: 10px;
+      background: var(--card); color: var(--muted); font-weight: 600; cursor: pointer;
+    }
+    .tabs button.active { background: var(--accent); color: #082f49; }
+    .panel { display: none; background: var(--card); border-radius: 14px; padding: 18px; }
+    .panel.active { display: block; }
+    .big-box {
+      text-align: center; padding: 28px 14px; border-radius: 12px;
+      background: #0b1220; margin: 12px 0;
+    }
+    .big-title { font-size: 1.8rem; font-weight: 700; margin-bottom: 6px; }
+    .sub { color: var(--muted); font-size: 0.95rem; }
+    .controls { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 12px; }
+    button.btn {
+      padding: 9px 14px; border: 0; border-radius: 8px;
+      background: #334155; color: var(--text); cursor: pointer; font-weight: 600;
+    }
+    button.btn.primary { background: var(--accent); color: #082f49; }
+    button.btn.danger { background: var(--danger); color: #fff; }
+    .meter {
+      margin-top: 14px; padding: 10px 12px; border-radius: 10px;
+      background: #131c31; display: flex; justify-content: space-between; align-items: center;
+      font-size: 0.92rem;
+    }
+    textarea, input {
+      width: 100%; padding: 10px; border-radius: 8px; border: 1px solid #334155;
+      background: #0b1220; color: var(--text); margin-bottom: 10px;
+    }
+    .item-row {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 10px; border-bottom: 1px solid #2b3a52; gap: 8px;
+    }
+    .options { display: grid; gap: 8px; margin-top: 12px; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <h2>Nhịp Sống 2 Giây</h2>
+
+    <div class="tabs">
+      <button class="active" data-tab="study">Chế độ thẻ</button>
+      <button data-tab="list">Danh sách</button>
+      <button data-tab="quiz">Luyện nhanh</button>
+    </div>
+
+    <div id="study" class="panel active">
+      <div class="big-box">
+        <div id="cardTitle" class="big-title"></div>
+        <div id="cardHint" class="sub"></div>
+        <div id="countdownText" class="sub" style="margin-top:10px;color:#38bdf8;"></div>
+      </div>
+
+      <div class="controls">
+        <button class="btn" id="prevBtn">Trước</button>
+        <button class="btn primary" id="nextBtn">Tiếp theo</button>
+        <button class="btn" id="micBtn">Bật Micro (Ngưỡng 60%)</button>
+      </div>
+
+      <div class="meter">
+        <span>Âm lượng micro: <strong id="micPct">0%</strong></span>
+        <span id="micStatus">Đang tắt</span>
+      </div>
+    </div>
+
+    <div id="list" class="panel">
+      <label class="sub">Thêm nhiều mục (mỗi dòng: Tiêu đề | Ghi chú)</label>
+      <textarea id="bulkInput" rows="4" placeholder="Nhịp 1 - Hít sâu | Giữ 2 giây&#10;Nhịp 2 - Thở ra | Thả lỏng vai"></textarea>
+      <div class="controls" style="justify-content:flex-start;margin-top:0;margin-bottom:14px;">
+        <button class="btn primary" id="addBulkBtn">+ Thêm nhiều mục</button>
+      </div>
+      <div id="itemList"></div>
+    </div>
+
+    <div id="quiz" class="panel">
+      <div class="sub">Chọn đúng gợi ý tương ứng — tự động chuyển câu ngay khi đúng:</div>
+      <div class="big-box">
+        <div id="quizPrompt" class="big-title"></div>
+      </div>
+      <div id="quizOptions" class="options"></div>
+      <div id="quizFeedback" class="sub" style="margin-top:10px;"></div>
+    </div>
+  </div>
+
+  <script>
+    let items = [
+      { title: "Nhịp 01 - Khởi động", hint: "Cử động cổ tay và vai nhẹ nhàng" },
+      { title: "Nhịp 02 - Tập trung", hint: "Giữ ánh nhìn cố định trong 2 giây" },
+      { title: "Nhịp 03 - Thả lỏng", hint: "Hít vào chậm và đều nhịp" }
+    ];
+
+    let idx = 0;
+    let audioCtx = null, analyser = null, micStream = null, rafId = null;
+    let micOn = false;
+    let holdTimer = null;
+
+    const cardTitle = document.getElementById("cardTitle");
+    const cardHint = document.getElementById("cardHint");
+    const countdownText = document.getElementById("countdownText");
+    const micPctEl = document.getElementById("micPct");
+    const micStatusEl = document.getElementById("micStatus");
+    const itemListEl = document.getElementById("itemList");
+
+    function renderCard() {
+      if (!items.length) return;
+      idx = ((idx % items.length) + items.length) % items.length;
+      cardTitle.textContent = items[idx].title;
+      cardHint.textContent = items[idx].hint;
+    }
+
+    function nextCard() {
+      clearTimeout(holdTimer);
+      holdTimer = null;
+      countdownText.textContent = "";
+      idx = (idx + 1) % items.length;
+      renderCard();
+      renderQuiz();
+    }
+
+    function prevCard() {
+      clearTimeout(holdTimer);
+      holdTimer = null;
+      countdownText.textContent = "";
+      idx = (idx - 1 + items.length) % items.length;
+      renderCard();
+      renderQuiz();
+    }
+
+    function renderList() {
+      itemListEl.innerHTML = "";
+      items.forEach((it, i) => {
+        const row = document.createElement("div");
+        row.className = "item-row";
+        row.innerHTML = `
+          <div>
+            <strong>${it.title}</strong>
+            <div class="sub">${it.hint}</div>
+          </div>
+          <button class="btn danger" ${items.length <= 1 ? "disabled" : ""}>Xóa</button>
+        `;
+        row.querySelector("button").addEventListener("click", () => {
+          if (items.length <= 1) return;
+          items.splice(i, 1);
+          if (idx >= items.length) idx = 0;
+          renderCard();
+          renderList();
+          renderQuiz();
+        });
+        itemListEl.appendChild(row);
+      });
+    }
+
+    document.getElementById("addBulkBtn").addEventListener("click", () => {
+      const lines = document.getElementById("bulkInput").value
+        .split("\n")
+        .map(s => s.trim())
+        .filter(Boolean);
+
+      let added = 0;
+      for (const line of lines) {
+        const [title, hint] = line.split("|").map(s => (s || "").trim());
+        if (title) {
+          items.push({ title, hint: hint || "Mục luyện phản xạ" });
+          added++;
+        }
+      }
+      if (added > 0) {
+        document.getElementById("bulkInput").value = "";
+        renderCard();
+        renderList();
+        renderQuiz();
+      }
+    });
+
+    function renderQuiz() {
+      const promptEl = document.getElementById("quizPrompt");
+      const optsEl = document.getElementById("quizOptions");
+      const fbEl = document.getElementById("quizFeedback");
+      fbEl.textContent = "";
+      optsEl.innerHTML = "";
+
+      const target = items[idx % items.length];
+      promptEl.textContent = target.title;
+
+      const pool = [...items].sort(() => Math.random() - 0.5).slice(0, Math.min(3, items.length));
+      if (!pool.some(p => p.title === target.title)) {
+        pool[0] = target;
+        pool.sort(() => Math.random() - 0.5);
+      }
+
+      pool.forEach(opt => {
+        const btn = document.createElement("button");
+        btn.className = "btn";
+        btn.textContent = opt.hint;
+        btn.addEventListener("click", () => {
+          if (opt.title === target.title) {
+            fbEl.textContent = "Chính xác! Đang qua mục tiếp theo...";
+            fbEl.style.color = "#22c55e";
+            setTimeout(() => nextCard(), 250);
+          } else {
+            fbEl.textContent = "Chưa khớp, thử chọn lại.";
+            fbEl.style.color = "#ef4444";
+          }
+        });
+        optsEl.appendChild(btn);
+      });
+    }
+
+    function triggerHoldCountdown() {
+      if (holdTimer) return;
+      countdownText.textContent = "Đạt >= 60% — chuyển sau 2.0s...";
+      holdTimer = setTimeout(() => {
+        holdTimer = null;
+        nextCard();
+      }, 2000);
+    }
+
+    function loopMic() {
+      if (!micOn || !analyser) return;
+      const data = new Uint8Array(analyser.frequencyBinCount);
+      analyser.getByteFrequencyData(data);
+      let sum = 0;
+      for (let i = 0; i < data.length; i++) sum += data[i];
+      const avg = sum / data.length;
+      const pct = Math.min(100, Math.round((avg / 128) * 100 * 1.6));
+      micPctEl.textContent = pct + "%";
+
+      if (pct >= 60) {
+        triggerHoldCountdown();
+      }
+      rafId = requestAnimationFrame(loopMic);
+    }
+
+    async function toggleMic() {
+      const btn = document.getElementById("micBtn");
+      if (!micOn) {
+        try {
+          micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+          const src = audioCtx.createMediaStreamSource(micStream);
+          analyser = audioCtx.createAnalyser();
+          analyser.fftSize = 256;
+          src.connect(analyser);
+          micOn = true;
+          btn.textContent = "Tắt Micro";
+          micStatusEl.textContent = "Đang lắng nghe (>= 60%)";
+          loopMic();
+        } catch (err) {
+          micStatusEl.textContent = "Không truy cập được micro";
+        }
+      } else {
+        micOn = false;
+        cancelAnimationFrame(rafId);
+        clearTimeout(holdTimer);
+        holdTimer = null;
+        countdownText.textContent = "";
+        if (micStream) micStream.getTracks().forEach(t => t.stop());
+        if (audioCtx) audioCtx.close();
+        btn.textContent = "Bật Micro (Ngưỡng 60%)";
+        micStatusEl.textContent = "Đang tắt";
+        micPctEl.textContent = "0%";
+      }
+    }
+
+    document.querySelectorAll(".tabs button").forEach(tabBtn => {
+      tabBtn.addEventListener("click", () => {
+        document.querySelectorAll(".tabs button").forEach(b => b.classList.remove("active"));
+        document.querySelectorAll(".panel").forEach(p => p.classList.remove("active"));
+        tabBtn.classList.add("active");
+        document.getElementById(tabBtn.dataset.tab).classList.add("active");
+      });
+    });
+
+    document.getElementById("nextBtn").addEventListener("click", nextCard);
+    document.getElementById("prevBtn").addEventListener("click", prevCard);
+    document.getElementById("micBtn").addEventListener("click", toggleMic);
+
+    renderCard();
+    renderList();
+    renderQuiz();
+  </script>
+</body>
+</html>
